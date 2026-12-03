@@ -45,6 +45,8 @@ Predator
 
 Counsellor
 
+Omega
+
 Hydro(-)receptor
 
 Commutator
