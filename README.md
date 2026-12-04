@@ -58,3 +58,5 @@ Magenta
 Area
 
 Cracker
+
+Hamster
