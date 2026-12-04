@@ -1,3 +1,5 @@
+import { setupRecorder } from './recorder.js';
+
 const REPO = 'https://raw.githubusercontent.com/CatlordReal/BarelyKnowHer/main/';
 const SYNC_INTERVAL = 10_000;
 const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -11,6 +13,17 @@ const listeningStatus = document.querySelector('#listening');
 const syncStatus = document.querySelector('#sync');
 const privacy = document.querySelector('#privacy');
 const recognition = recognitionClass ? new recognitionClass() : null;
+const recordButton = document.querySelector('#record');
+const replayButton = document.querySelector('#replay');
+const saveButton = document.querySelector('#save-log');
+const clearButton = document.querySelector('#clear-log');
+const transcriptList = document.querySelector('#transcript-list');
+const transcriptEmpty = document.querySelector('#transcript-empty');
+const log = [];
+const playbackQueue = [];
+const audioContextClass = window.AudioContext ?? window.webkitAudioContext;
+const phrase = 'I barely know her!';
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 
 let excludedWords;
 let rhymeWords;
@@ -19,9 +32,13 @@ let wantListening = false;
 let recognitionActive = false;
 let restartTimer;
 let audioContext;
+let audioResume;
 let clipPromise;
 let playing = false;
-let pendingPlays = 0;
+let recording = false;
+let localTake;
+let retryClipAfter = 0;
+let lastMatch;
 
 function words(text) {
   return text.normalize('NFKC').toLowerCase().replaceAll('’', "'")
@@ -54,7 +71,7 @@ async function syncReadme() {
     syncStatus.textContent = excludedWords ? 'Using last loaded README' : 'README unavailable';
   } finally {
     syncing = false;
-    listenButton.disabled = !recognition || !rhymeWords || !excludedWords;
+    updateControls();
   }
 }
 
@@ -64,7 +81,7 @@ function microphoneStatus(message) {
 }
 
 function startRecognition() {
-  if (!wantListening || playing || recognitionActive) return;
+  if (!wantListening || playing || recording || recognitionActive) return;
   try {
     recognition.start();
     recognitionActive = true;
@@ -91,17 +108,41 @@ function stopListening(message = '') {
   microphoneStatus(message);
 }
 
-function prepareAudio() {
-  if (!audioContext) audioContext = new AudioContext();
-  if (!clipPromise) {
-    clipPromise = read('./barely-know-her.mp3', { cache: 'no-store' })
-      .then(response => response.arrayBuffer())
-      .then(bytes => audioContext.decodeAudioData(bytes))
-      .catch(error => {
-        clipPromise = undefined;
-        throw error;
-      });
+function updateControls() {
+  listenButton.disabled = recording || !recognition || !rhymeWords || !excludedWords;
+  playButton.disabled = recording;
+  replayButton.disabled = recording || !lastMatch;
+  saveButton.disabled = clearButton.disabled = !log.length;
+}
+
+function unlockAudio() {
+  if (!audioContextClass) return;
+  audioContext ??= new audioContextClass();
+  if (audioContext.state !== 'running') {
+    audioResume = audioContext.resume().then(() => true, () => false);
   }
+}
+
+async function downloadClip() {
+  for (const extension of ['wav', 'mp3']) {
+    try {
+      const response = await read(`./barely-know-her.${extension}`, { cache: 'no-store' });
+      return await audioContext.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      // A missing or unsupported recording falls back to the next source.
+    }
+  }
+  retryClipAfter = Date.now() + SYNC_INTERVAL;
+  return null;
+}
+
+function prepareAudio() {
+  if (localTake) return Promise.resolve(localTake);
+  if (!audioContext || Date.now() < retryClipAfter) return Promise.resolve(null);
+  clipPromise ??= downloadClip().then(buffer => {
+    if (!buffer) clipPromise = undefined;
+    return buffer;
+  });
   return clipPromise;
 }
 
@@ -115,42 +156,138 @@ function playBuffer(buffer) {
   });
 }
 
-async function playClips(count, message, finishedMessage = message) {
-  pendingPlays += count;
+function speak(text) {
+  return new Promise((resolve, reject) => {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      reject(new Error('Browser voice unavailable'));
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-US';
+    const timeout = setTimeout(() => {
+      speechSynthesis.cancel();
+      reject(new Error('Browser voice timed out'));
+    }, 8000);
+    utterance.onend = () => {
+      clearTimeout(timeout);
+      resolve();
+    };
+    utterance.onerror = () => {
+      clearTimeout(timeout);
+      reject(new Error('Browser voice unavailable'));
+    };
+    speechSynthesis.speak(utterance);
+  });
+}
+
+function spokenMatch(word) {
+  return word.replace(/^kilo/u, 'killer ').trim();
+}
+
+async function playClips(matches, message, finishedMessage = message) {
+  if (recording) return;
+  playbackQueue.push({ matches, message, finishedMessage });
   if (playing) return;
   playing = true;
+  recordButton.disabled = true;
   clearTimeout(restartTimer);
   if (recognitionActive) {
     microphoneStatus('Microphone paused for playback');
     recognition.abort();
   }
   try {
-    activity.textContent = message;
-    if (audioContext?.state !== 'running') {
-      // The button handlers unlock audio with a user gesture.
-      if (!audioContext) audioContext = new AudioContext();
-      await audioContext.resume();
+    while (playbackQueue.length) {
+      const job = playbackQueue.shift();
+      activity.textContent = job.message;
+      const buffer = await prepareAudio();
+      for (const word of job.matches) {
+        if (word) await speak(spokenMatch(word)).catch(() => {});
+        const canPlayBuffer = buffer && (audioContext.state === 'running' ||
+          await Promise.race([audioResume, new Promise(resolve => setTimeout(() => resolve(false), 1200))]));
+        if (canPlayBuffer) await playBuffer(buffer);
+        else await speak(phrase);
+      }
+      activity.textContent = job.finishedMessage;
     }
-    const buffer = await prepareAudio();
-    while (pendingPlays > 0) {
-      pendingPlays--;
-      await playBuffer(buffer);
-    }
-    activity.textContent = finishedMessage;
-  } catch (error) {
-    pendingPlays = 0;
-    activity.textContent = error.message === 'HTTP 404'
-      ? 'Clip missing. Add barely-know-her.mp3 on GitHub.'
-      : 'Could not play barely-know-her.mp3.';
+  } catch {
+    playbackQueue.length = 0;
+    activity.textContent = 'Could not play audio. Check your browser voice or add a recording.';
   } finally {
     playing = false;
+    recordButton.disabled = false;
     scheduleRecognition(300);
   }
 }
 
-playButton.addEventListener('click', () => void playClips(1, 'Playing clip', 'Clip played'));
+function addTranscript(text, matches) {
+  if (!text) return;
+  const timestamp = new Date();
+  log.push({ timestamp, text, matches });
+  const item = document.createElement('li');
+  const time = document.createElement('time');
+  time.dateTime = timestamp.toISOString();
+  time.textContent = clock.format(timestamp);
+  item.append(time, document.createTextNode(text));
 
-listenButton.disabled = true;
+  if (matches.length) {
+    lastMatch = matches.at(-1);
+    const label = document.createElement('strong');
+    label.textContent = ` · Match: ${matches.join(', ')}`;
+    item.append(label);
+  }
+  transcriptList.prepend(item);
+  transcriptEmpty.hidden = true;
+  updateControls();
+}
+
+playButton.addEventListener('click', () => {
+  unlockAudio();
+  void playClips([null], 'Playing clip…', 'Clip played');
+});
+
+replayButton.addEventListener('click', () => {
+  unlockAudio();
+  void playClips([lastMatch], `Replaying “${lastMatch}”…`, `Replayed “${lastMatch}”`);
+});
+
+saveButton.addEventListener('click', () => {
+  const lines = log.map(({ timestamp, text, matches }) =>
+    `[${timestamp.toISOString()}] ${text}${matches.length ? ` (match: ${matches.join(', ')})` : ''}`);
+  const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/plain' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'barely-know-her-log.txt';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+clearButton.addEventListener('click', () => {
+  log.length = 0;
+  lastMatch = undefined;
+  transcriptList.replaceChildren();
+  transcriptEmpty.hidden = false;
+  updateControls();
+});
+
+setupRecorder({
+  setBusy(busy) {
+    recording = busy;
+    if (busy) {
+      stopListening();
+      unlockAudio();
+    }
+    updateControls();
+  },
+  decode(bytes) {
+    return audioContext.decodeAudioData(bytes);
+  },
+  onTake(buffer) {
+    localTake = buffer;
+    activity.textContent = 'Using your recording in this tab.';
+  },
+});
+
+updateControls();
 if (!recognition) {
   microphoneStatus('Speech recognition unavailable in this browser.');
   privacy.hidden = true;
@@ -179,11 +316,15 @@ if (!recognition) {
     const matches = [];
     for (let index = resultIndex; index < results.length; index++) {
       if (!results[index].isFinal) continue;
-      for (const word of words(results[index][0].transcript)) {
-        if (rhymeWords.has(word) && !excludedWords.has(word)) matches.push(word);
-      }
+      const transcript = results[index][0].transcript.trim();
+      const soundWords = words(transcript.replace(/\bkilo[- ]+kelvin\b/giu, 'kilokelvin'));
+      const found = soundWords.filter(word =>
+        (rhymeWords.has(word) || word.startsWith('kilo')) && !excludedWords.has(word)
+      );
+      addTranscript(transcript, found);
+      matches.push(...found);
     }
-    if (matches.length) void playClips(matches.length, `Heard “${matches.join('”, “')}”`);
+    if (matches.length) void playClips(matches, `Heard “${matches.join('”, “')}”`);
   };
 
   listenButton.addEventListener('click', () => {
@@ -193,10 +334,8 @@ if (!recognition) {
     }
     setListening(true);
     microphoneStatus('Starting microphone…');
-    audioContext ??= new AudioContext();
-    void audioContext.resume().catch(() => {});
-    // Fetch early so a recognized word can play immediately.
-    void prepareAudio().catch(() => {});
+    unlockAudio();
+    void prepareAudio();
     startRecognition();
   });
 
@@ -204,7 +343,7 @@ if (!recognition) {
     .then(response => response.text())
     .then(text => {
       rhymeWords = new Set(text.trim().split(/\s+/u));
-      listenButton.disabled = !excludedWords;
+      updateControls();
     })
     .catch(() => microphoneStatus('Pronunciation dictionary unavailable.'));
 }

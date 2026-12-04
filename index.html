@@ -30,9 +30,22 @@
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v3"/></svg>
           <span>Start listening</span>
         </button>
+        <button type="button" id="record">Record clip</button>
       </div>
-      <p id="activity" role="status">Ready to play</p>
+      <p id="activity" role="status">Uses a browser voice by default.</p>
+      <p id="record-status" role="status" hidden></p>
+      <p id="download-row" hidden><a id="download" download="barely-know-her.wav">Download recording</a></p>
       <p id="listening" role="status" hidden></p>
+    </section>
+    <section class="transcript" aria-labelledby="transcript-title">
+      <h2 id="transcript-title">Transcript</h2>
+      <div class="transcript-actions">
+        <button id="replay" type="button" disabled>Replay last match</button>
+        <button id="save-log" type="button" disabled>Save log</button>
+        <button id="clear-log" type="button" disabled>Clear</button>
+      </div>
+      <p id="transcript-empty">Words appear here while listening.</p>
+      <ol id="transcript-list" aria-label="Recognized speech"></ol>
     </section>
     <footer>
       <p>Say a word ending in an “er” sound. Words on the README list are skipped.</p>
