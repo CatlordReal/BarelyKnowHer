@@ -34,6 +34,8 @@ export function setupRecorder({ setBusy, decode, onTake }) {
   const button = document.querySelector('#record');
   const status = document.querySelector('#record-status');
   const download = document.querySelector('#download');
+  const fileInput = document.querySelector('#import-clip');
+  const importRow = fileInput.closest('p');
   let current;
   let takeUrl;
 
@@ -57,13 +59,18 @@ export function setupRecorder({ setBusy, decode, onTake }) {
     show(message);
   }
 
-  async function save(session, chunks) {
+  function fail(session, message) {
+    if (current !== session) return;
+    finish(session, message);
+    importRow.hidden = false;
+  }
+
+  async function save(session, recording) {
     release(session);
     if (current !== session) return;
     button.disabled = true;
     show('Preparing recording…');
     try {
-      const recording = new Blob(chunks, { type: session.recorder.mimeType });
       if (!recording.size) throw new Error('Empty recording');
       const buffer = await decode(await recording.arrayBuffer());
       if (current !== session) return;
@@ -73,17 +80,23 @@ export function setupRecorder({ setBusy, decode, onTake }) {
       download.href = url;
       download.parentElement.hidden = false;
       onTake(buffer);
+      importRow.hidden = true;
       finish(session, 'Recording ready in this tab.');
     } catch {
-      finish(session, 'Could not save the recording. Try again.');
+      fail(session, 'Could not read that audio. Try another recording.');
     }
   }
 
   async function start() {
     const session = {};
     current = session;
-    button.disabled = true;
+    button.textContent = 'Cancel recording';
+    importRow.hidden = true;
     setBusy(true);
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      fail(session, 'This browser cannot record here. Choose an audio file or open the site in a browser with microphone access.');
+      return;
+    }
     show('Waiting for microphone permission…');
     try {
       session.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -94,21 +107,20 @@ export function setupRecorder({ setBusy, decode, onTake }) {
       const chunks = [];
       session.recorder = new MediaRecorder(session.stream);
       session.recorder.ondataavailable = event => chunks.push(event.data);
-      session.recorder.onstop = () => void save(session, chunks);
-      session.recorder.onerror = () => finish(session, 'Recording failed. Try again.');
+      session.recorder.onstop = () => {
+        void save(session, new Blob(chunks, { type: session.recorder.mimeType }));
+      };
+      session.recorder.onerror = () => fail(session, 'Recording failed. Try again or choose an audio file.');
       session.recorder.start();
       session.timer = setTimeout(() => session.recorder.stop(), 15_000);
       button.disabled = false;
       button.textContent = 'Stop recording';
       show('Recording…');
     } catch (error) {
-      finish(session, error.name === 'NotAllowedError' ? 'Microphone permission denied.' : 'Microphone unavailable.');
+      fail(session, error.name === 'NotAllowedError'
+        ? 'Microphone access blocked. Allow access in this browser or choose an audio file.'
+        : 'Microphone unavailable. Try again or choose an audio file.');
     }
-  }
-
-  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-    button.hidden = true;
-    return;
   }
 
   button.addEventListener('click', () => {
@@ -116,9 +128,21 @@ export function setupRecorder({ setBusy, decode, onTake }) {
       button.disabled = true;
       clearTimeout(current.timer);
       current.recorder.stop();
-    } else if (!current) {
+    } else if (current) {
+      finish(current, 'Recording canceled.');
+    } else {
       void start();
     }
+  });
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (!file || current || fileInput.disabled) return;
+    const session = {};
+    current = session;
+    setBusy(true);
+    void save(session, file);
   });
 
   window.addEventListener('pagehide', () => {

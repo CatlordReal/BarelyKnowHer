@@ -32,8 +32,9 @@
         </button>
         <button type="button" id="record">Record clip</button>
       </div>
-      <p id="activity" role="status">Uses a browser voice by default.</p>
+      <p id="activity" role="status">Uses a synthesized clip by default.</p>
       <p id="record-status" role="status" hidden></p>
+      <p id="import-row" hidden><label>Choose an audio file <input id="import-clip" type="file" accept="audio/*"></label></p>
       <p id="download-row" hidden><a id="download" download="barely-know-her.wav">Download recording</a></p>
       <p id="listening" role="status" hidden></p>
     </section>
@@ -48,7 +49,8 @@
       <ol id="transcript-list" aria-label="Recognized speech"></ol>
     </section>
     <footer>
-      <p>Say a word ending in an “er” sound. Words on the README list are skipped.</p>
+      <p>Say a word ending in an “er” sound.</p>
+      <label class="skip-option"><input type="checkbox" id="skip-readme" checked> Skip README words</label>
       <p id="sync" role="status">Checking README…</p>
       <p class="privacy" id="privacy">Microphone starts on request. Your browser may process speech online.</p>
     </footer>

@@ -14,6 +14,8 @@ const syncStatus = document.querySelector('#sync');
 const privacy = document.querySelector('#privacy');
 const recognition = recognitionClass ? new recognitionClass() : null;
 const recordButton = document.querySelector('#record');
+const importClip = document.querySelector('#import-clip');
+const skipReadme = document.querySelector('#skip-readme');
 const replayButton = document.querySelector('#replay');
 const saveButton = document.querySelector('#save-log');
 const clearButton = document.querySelector('#clear-log');
@@ -34,6 +36,7 @@ let restartTimer;
 let audioContext;
 let audioResume;
 let clipPromise;
+let defaultClipPromise;
 let playing = false;
 let recording = false;
 let localTake;
@@ -99,6 +102,7 @@ function setListening(active) {
   wantListening = active;
   listenButton.dataset.active = String(active);
   listenLabel.textContent = active ? 'Stop listening' : 'Start listening';
+  updateControls();
 }
 
 function stopListening(message = '') {
@@ -109,7 +113,8 @@ function stopListening(message = '') {
 }
 
 function updateControls() {
-  listenButton.disabled = recording || !recognition || !rhymeWords || !excludedWords;
+  listenButton.disabled = recording ||
+    (!wantListening && (!recognition || !rhymeWords || (skipReadme.checked && !excludedWords)));
   playButton.disabled = recording;
   replayButton.disabled = recording || !lastMatch;
   saveButton.disabled = clearButton.disabled = !log.length;
@@ -123,11 +128,24 @@ function unlockAudio() {
   }
 }
 
+async function decodeClip(url, options) {
+  const response = await read(url, options);
+  return audioContext.decodeAudioData(await response.arrayBuffer());
+}
+
+function defaultClip() {
+  if (!audioContext) return null;
+  defaultClipPromise ??= decodeClip('./default-clip.wav').catch(() => {
+    defaultClipPromise = undefined;
+    return null;
+  });
+  return defaultClipPromise;
+}
+
 async function downloadClip() {
   for (const extension of ['wav', 'mp3']) {
     try {
-      const response = await read(`./barely-know-her.${extension}`, { cache: 'no-store' });
-      return await audioContext.decodeAudioData(await response.arrayBuffer());
+      return await decodeClip(`./barely-know-her.${extension}`, { cache: 'no-store' });
     } catch {
       // A missing or unsupported recording falls back to the next source.
     }
@@ -189,7 +207,7 @@ async function playClips(matches, message, finishedMessage = message) {
   playbackQueue.push({ matches, message, finishedMessage });
   if (playing) return;
   playing = true;
-  recordButton.disabled = true;
+  recordButton.disabled = importClip.disabled = true;
   clearTimeout(restartTimer);
   if (recognitionActive) {
     microphoneStatus('Microphone paused for playback');
@@ -199,7 +217,7 @@ async function playClips(matches, message, finishedMessage = message) {
     while (playbackQueue.length) {
       const job = playbackQueue.shift();
       activity.textContent = job.message;
-      const buffer = await prepareAudio();
+      const buffer = await prepareAudio() ?? await defaultClip();
       for (const word of job.matches) {
         if (word) await speak(spokenMatch(word)).catch(() => {});
         const canPlayBuffer = buffer && (audioContext.state === 'running' ||
@@ -214,7 +232,7 @@ async function playClips(matches, message, finishedMessage = message) {
     activity.textContent = 'Could not play audio. Check your browser voice or add a recording.';
   } finally {
     playing = false;
-    recordButton.disabled = false;
+    recordButton.disabled = importClip.disabled = false;
     scheduleRecognition(300);
   }
 }
@@ -287,6 +305,7 @@ setupRecorder({
   },
 });
 
+skipReadme.addEventListener('change', updateControls);
 updateControls();
 if (!recognition) {
   microphoneStatus('Speech recognition unavailable in this browser.');
@@ -319,7 +338,8 @@ if (!recognition) {
       const transcript = results[index][0].transcript.trim();
       const soundWords = words(transcript.replace(/\bkilo[- ]+kelvin\b/giu, 'kilokelvin'));
       const found = soundWords.filter(word =>
-        (rhymeWords.has(word) || word.startsWith('kilo')) && !excludedWords.has(word)
+        (rhymeWords.has(word) || word.startsWith('kilo')) &&
+        (!skipReadme.checked || (excludedWords && !excludedWords.has(word)))
       );
       addTranscript(transcript, found);
       matches.push(...found);
