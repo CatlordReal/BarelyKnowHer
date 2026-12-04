@@ -64,3 +64,5 @@ Hamster
 Temperature
 
 Nebula
+
+Seizure
