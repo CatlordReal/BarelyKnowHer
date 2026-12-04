@@ -60,3 +60,5 @@ Area
 Cracker
 
 Hamster
+
+Temperature
