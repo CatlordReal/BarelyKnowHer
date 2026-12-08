@@ -32,6 +32,11 @@
         </button>
         <button type="button" id="record">Record clip</button>
       </div>
+      <div class="speed-control">
+        <label for="playback-speed">Playback speed</label>
+        <output id="playback-speed-value" for="playback-speed">1×</output>
+        <input id="playback-speed" type="range" min="0.5" max="2" step="0.1" value="1" aria-valuetext="1×">
+      </div>
       <p id="activity" role="status">Uses a synthesized clip by default.</p>
       <p id="record-status" role="status" hidden></p>
       <p id="import-row" hidden><label>Choose an audio file <input id="import-clip" type="file" accept="audio/*"></label></p>

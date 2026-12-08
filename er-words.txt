@@ -2235,7 +2235,6 @@ elastomer
 elater
 elber
 elder
-eleanor
 eleazer
 elector
 elenore
@@ -2716,7 +2715,6 @@ fonger
 fonner
 foodmaker
 footer
-for
 foraker
 forcier
 forecaster
@@ -5344,7 +5342,6 @@ menor
 menser
 mensinger
 menter
-mentor
 mentzer
 menzer
 mer
@@ -5946,7 +5943,6 @@ opper
 oppler
 oppliger
 oppressor
-or
 orangina
 orator
 orbiter

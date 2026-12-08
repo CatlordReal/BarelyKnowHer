@@ -16,6 +16,8 @@ const recognition = recognitionClass ? new recognitionClass() : null;
 const recordButton = document.querySelector('#record');
 const importClip = document.querySelector('#import-clip');
 const skipReadme = document.querySelector('#skip-readme');
+const playbackSpeed = document.querySelector('#playback-speed');
+const speedValue = document.querySelector('#playback-speed-value');
 const replayButton = document.querySelector('#replay');
 const saveButton = document.querySelector('#save-log');
 const clearButton = document.querySelector('#clear-log');
@@ -164,17 +166,18 @@ function prepareAudio() {
   return clipPromise;
 }
 
-function playBuffer(buffer) {
+function playBuffer(buffer, rate) {
   return new Promise(resolve => {
     const source = audioContext.createBufferSource();
     source.buffer = buffer;
+    source.playbackRate.value = rate;
     source.connect(audioContext.destination);
     source.onended = resolve;
     source.start();
   });
 }
 
-function speak(text) {
+function speak(text, rate) {
   return new Promise((resolve, reject) => {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       reject(new Error('Browser voice unavailable'));
@@ -182,6 +185,7 @@ function speak(text) {
     }
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'en-US';
+    utterance.rate = rate;
     const timeout = setTimeout(() => {
       speechSynthesis.cancel();
       reject(new Error('Browser voice timed out'));
@@ -218,12 +222,13 @@ async function playClips(matches, message, finishedMessage = message) {
       const job = playbackQueue.shift();
       activity.textContent = job.message;
       const buffer = await prepareAudio() ?? await defaultClip();
+      const rate = playbackSpeed.valueAsNumber;
       for (const word of job.matches) {
-        if (word) await speak(spokenMatch(word)).catch(() => {});
+        if (word) await speak(spokenMatch(word), rate).catch(() => {});
         const canPlayBuffer = buffer && (audioContext.state === 'running' ||
           await Promise.race([audioResume, new Promise(resolve => setTimeout(() => resolve(false), 1200))]));
-        if (canPlayBuffer) await playBuffer(buffer);
-        else await speak(phrase);
+        if (canPlayBuffer) await playBuffer(buffer, rate);
+        else await speak(phrase, rate);
       }
       activity.textContent = job.finishedMessage;
     }
@@ -305,6 +310,11 @@ setupRecorder({
   },
 });
 
+playbackSpeed.addEventListener('input', () => {
+  const label = `${playbackSpeed.valueAsNumber}×`;
+  speedValue.textContent = label;
+  playbackSpeed.setAttribute('aria-valuetext', label);
+});
 skipReadme.addEventListener('change', updateControls);
 updateControls();
 if (!recognition) {

@@ -105,3 +105,13 @@ footer p { margin: 10px 0; }
 .skip-option { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
 .skip-option input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 #import-clip { display: block; margin-top: 8px; max-width: 100%; font: inherit; }
+
+.speed-control {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  width: min(22rem, 89%);
+  margin: 18px 5.5% 0;
+  align-items: center;
+}
+.speed-control output { font-variant-numeric: tabular-nums; }
+.speed-control input { grid-column: 1 / -1; width: 100%; min-height: 32px; margin: 0; accent-color: var(--ink); }
