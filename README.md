@@ -93,3 +93,7 @@ Paper
 Kinder
 
 Pizza
+
+Author
+
+Exposure
